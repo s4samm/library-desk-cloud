@@ -59,8 +59,8 @@ class LoansHandler(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
-    with ThreadingHTTPServer(("127.0.0.1", LOANS_PORT), LoansHandler) as server:
-        print(f"Loans Service listening on http://127.0.0.1:{LOANS_PORT}")
+    with ThreadingHTTPServer(("0.0.0.0", LOANS_PORT), LoansHandler) as server:
+        print(f"Loans Service listening on port {LOANS_PORT}")
         try:
             server.serve_forever()
         except KeyboardInterrupt:

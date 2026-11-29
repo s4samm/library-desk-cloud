@@ -8,6 +8,14 @@ from botocore.exceptions import BotoCoreError, ClientError
 from shared.config import ACTIONS_PORT
 
 
+def read_id(data, field):
+    value = data.get(field)
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(f"{field} must be a nonempty string")
+    value.encode("utf-8")
+    return value.strip()
+
+
 class DeskHandler(BaseHTTPRequestHandler):
     def send_json(self, status, payload):
         body = json.dumps(payload, default=str).encode("utf-8")
@@ -32,18 +40,7 @@ class DeskHandler(BaseHTTPRequestHandler):
         if not isinstance(data, dict):
             raise ValueError("Expected a JSON object")
 
-        item_id = data.get("item_id")
-        student_id = data.get("student_id")
-        if not isinstance(item_id, str) or not isinstance(student_id, str):
-            raise ValueError("Expected item_id and student_id strings")
-
-        item_id = item_id.strip()
-        student_id = student_id.strip()
-        if not item_id or not student_id:
-            raise ValueError("Expected nonempty item_id and student_id")
-        item_id.encode("utf-8")
-        student_id.encode("utf-8")
-        return item_id, student_id
+        return read_id(data, "item_id"), read_id(data, "student_id")
 
     def do_OPTIONS(self):
         self.send_json(200, {"ok": True})
@@ -88,8 +85,8 @@ class DeskHandler(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
-    with ThreadingHTTPServer(("127.0.0.1", ACTIONS_PORT), DeskHandler) as server:
-        print(f"Borrow / Return Service listening on http://127.0.0.1:{ACTIONS_PORT}")
+    with ThreadingHTTPServer(("0.0.0.0", ACTIONS_PORT), DeskHandler) as server:
+        print(f"Borrow / Return Service listening on port {ACTIONS_PORT}")
         try:
             server.serve_forever()
         except KeyboardInterrupt:
