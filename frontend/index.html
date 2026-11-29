@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Library Desk</title>
+<style>
+  * { box-sizing: border-box; }
+  body { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+         margin: 0; background: #f4f5f7; color: #1f2933; }
+  header { background: #1f3a5f; color: #fff; padding: 16px 24px;
+           display: flex; justify-content: space-between; align-items: baseline; }
+  header h1 { margin: 0; font-size: 1.4rem; }
+  header small { opacity: .8; }
+  main { max-width: 920px; margin: 24px auto; padding: 0 16px; display: grid; gap: 16px; }
+  section { background: #fff; border-radius: 10px; padding: 18px 20px;
+            box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+  h2 { margin: 0 0 12px; font-size: 1.1rem; display: flex; justify-content: space-between; align-items: center; }
+  h3 { margin: 0 0 6px; font-size: .95rem; color: #52606d; }
+  input { padding: 8px 10px; border: 1px solid #cbd2d9; border-radius: 6px; font-size: .95rem; }
+  button { padding: 7px 14px; border: 0; border-radius: 6px; cursor: pointer;
+           background: #2f6fde; color: #fff; font-size: .88rem; }
+  button.secondary { background: #e4e7eb; color: #1f2933; }
+  button.return { background: #d97706; }
+  button:disabled { opacity: .5; cursor: not-allowed; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .msg { margin-top: 10px; font-size: .9rem; min-height: 1.2em; }
+  .ok { color: #1a7f37; } .err { color: #b42318; }
+  .down { color: #8a8a8a; font-style: italic; }
+  ul { list-style: none; padding: 0; margin: 0; }
+  li { display: flex; justify-content: space-between; align-items: center; gap: 8px;
+       padding: 8px 0; border-bottom: 1px solid #eef0f2; }
+  .meta { font-size: .8rem; color: #7b8794; }
+  .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+  @media (max-width: 640px) { .cols { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>Library Desk</h1>
+  <small id="deskLabel"></small>
+</header>
+
+<main>
+  <!-- SECTION 1: Sign-in  -> auth_service.py (:8001) -->
+  <section id="signinSection">
+    <h2>Student sign-in</h2>
+    <div class="row">
+      <input id="studentId" placeholder="Student ID">
+      <input id="studentName" placeholder="Name (optional)">
+      <button id="signinBtn">Sign in</button>
+      <button id="signoutBtn" class="secondary">Sign out</button>
+    </div>
+    <div id="signinMsg" class="msg"></div>
+  </section>
+
+  <!-- SECTION 2: Items & loans -> loans_service.py (:8002) -->
+  <section id="loansSection">
+    <h2>Items <button id="refreshBtn" class="secondary">Refresh</button></h2>
+    <div id="loansBody" class="cols">
+      <div><h3>Available</h3><ul id="availableList"></ul></div>
+      <div><h3>Your loans</h3><ul id="myLoansList"></ul></div>
+    </div>
+    <div id="loansMsg" class="msg"></div>
+  </section>
+
+  <!-- SECTION 3: Borrow / return -> desk_actions.py (:8003) -->
+  <section id="actionsSection">
+    <h2>Borrow / Return</h2>
+    <div class="row">
+      <input id="itemId" placeholder="Item ID (e.g. PB-01)">
+      <button id="borrowBtn">Borrow</button>
+      <button id="returnBtn" class="return">Return</button>
+    </div>
+    <div id="actionsMsg" class="msg"></div>
+  </section>
+</main>
+
+<script>
+  // Services run on the same machine the page came from (EC2 public IP), on their own ports
+  const HOST = window.location.hostname;
+  const AUTH_URL    = `http://${HOST}:8001`;
+  const LOANS_URL   = `http://${HOST}:8002`;
+  const ACTIONS_URL = `http://${HOST}:8003`;
+  const REFRESH_MS  = 4000;
+
+  const $ = (id) => document.getElementById(id);
+  $("deskLabel").textContent = `Desk on port ${window.location.port || "80"}`;
+
+  function show(id, text, cls = "") {
+    $(id).textContent = text;
+    $(id).className = "msg " + cls;
+  }
+
+  // Each desk (port) remembers its own signed-in student
+  let currentStudent = null;
+  try { currentStudent = localStorage.getItem("student_id"); } catch (e) {}
+  function saveStudent(id) {
+    currentStudent = id;
+    try { id ? localStorage.setItem("student_id", id) : localStorage.removeItem("student_id"); } catch (e) {}
+  }
+
+  // fetch helper: throws Error(message) on HTTP errors, TypeError if the service is unreachable
+  async function fetchJson(url, options = {}) {
+    const res = await fetch(url, { headers: { "Content-Type": "application/json" }, ...options });
+    let data = {};
+    try { data = await res.json(); } catch (e) {}
+    if (!res.ok || data.ok === false) {
+      const err = new Error(data.error || `HTTP ${res.status}`);
+      err.status = res.status;
+      throw err;
+    }
+    return data;
+  }
+
+  // =========================================================
+  // SECTION 1: SIGN-IN (only this section breaks if :8001 is down)
+  // =========================================================
+  async function signIn() {
+    const student_id = $("studentId").value.trim();
+    const name = $("studentName").value.trim();
+    if (!student_id) { show("signinMsg", "Enter a student ID.", "err"); return; }
+    try {
+      const data = await fetchJson(`${AUTH_URL}/signin`, {
+        method: "POST",
+        body: JSON.stringify({ student_id, name }),
+      });
+      saveStudent(student_id);
+      const who = data.student && data.student.name ? `${data.student.name} (${student_id})` : student_id;
+      show("signinMsg", `Signed in as ${who}`, "ok");
+    } catch (err) {
+      show("signinMsg", err instanceof TypeError
+        ? "Sign-in service is unavailable right now."
+        : `Sign-in failed: ${err.message}`, err instanceof TypeError ? "down" : "err");
+    }
+    loadItems();
+  }
+
+  async function checkSession() {
+    if (!currentStudent) { show("signinMsg", "Not signed in."); return; }
+    $("studentId").value = currentStudent;
+    try {
+      const data = await fetchJson(`${AUTH_URL}/session?student_id=${encodeURIComponent(currentStudent)}`);
+      const who = data.student && data.student.name ? `${data.student.name} (${currentStudent})` : currentStudent;
+      show("signinMsg", `Signed in as ${who}`, "ok");
+    } catch (err) {
+      if (err.status === 404) {
+        saveStudent(null);
+        show("signinMsg", "Session not found. Please sign in again.", "err");
+      } else {
+        show("signinMsg", `Sign-in service is unavailable (still using ${currentStudent}).`, "down");
+      }
+    }
+  }
+
+  function signOut() {
+    saveStudent(null);
+    $("studentId").value = "";
+    $("studentName").value = "";
+    show("signinMsg", "Signed out.");
+    loadItems();
+  }
+
+  // =========================================================
+  // SECTION 2: ITEMS & LOANS (only this section blanks if :8002 is down)
+  // Uses GET /items (all items with status) from loans_service.py
+  // =========================================================
+  function itemRow(item, buttonLabel, kind) {
+    const li = document.createElement("li");
+    const info = document.createElement("div");
+    info.innerHTML = `<div>${item.title || item.item_id}</div>
+                      <div class="meta">${item.item_id}${item.category ? " · " + item.category : ""}</div>`;
+    const btn = document.createElement("button");
+    btn.textContent = buttonLabel;
+    if (kind === "return") btn.className = "return";
+    btn.disabled = !currentStudent;
+    btn.onclick = () => doAction(kind, item.item_id);
+    li.append(info, btn);
+    return li;
+  }
+
+  function fillList(listId, items, emptyText, buttonLabel, kind) {
+    const ul = $(listId);
+    ul.innerHTML = "";
+    if (!items.length) { ul.innerHTML = `<li class="down">${emptyText}</li>`; return; }
+    items.forEach((it) => ul.appendChild(itemRow(it, buttonLabel, kind)));
+  }
+
+  async function loadItems() {
+    try {
+      const data = await fetchJson(`${LOANS_URL}/items`);
+      const items = (data.items || []).sort((a, b) => a.item_id.localeCompare(b.item_id));
+      const available = items.filter((it) => it.status === "available");
+      const mine = currentStudent
+        ? items.filter((it) => it.status === "borrowed" && it.holder_student_id === currentStudent)
+        : [];
+      const outElsewhere = items.filter((it) => it.status === "borrowed" && it.holder_student_id !== currentStudent).length;
+
+      fillList("availableList", available, "Nothing available", "Borrow", "borrow");
+      fillList("myLoansList", mine, currentStudent ? "You have no items" : "Sign in to see your loans", "Return", "return");
+
+      $("loansBody").style.display = "";
+      show("loansMsg", outElsewhere ? `${outElsewhere} item(s) currently out with other students.` : "");
+    } catch (err) {
+      // Fault isolation: hide only this section's content
+      $("loansBody").style.display = "none";
+      show("loansMsg", "Loans service is unavailable right now.", "down");
+    }
+  }
+
+  // =========================================================
+  // SECTION 3: BORROW / RETURN (only this section breaks if :8003 is down)
+  // POST /borrow and POST /return on desk_actions.py
+  // =========================================================
+  async function doAction(kind, itemIdArg) {
+    const item_id = (itemIdArg || $("itemId").value).trim();
+    if (!currentStudent) { show("actionsMsg", "Sign in first.", "err"); return; }
+    if (!item_id) { show("actionsMsg", "Enter an item ID.", "err"); return; }
+    try {
+      await fetchJson(`${ACTIONS_URL}/${kind}`, {
+        method: "POST",
+        body: JSON.stringify({ item_id, student_id: currentStudent }),
+      });
+      show("actionsMsg", `${kind === "borrow" ? "Borrowed" : "Returned"} ${item_id}.`, "ok");
+      $("itemId").value = "";
+    } catch (err) {
+      if (err instanceof TypeError) {
+        show("actionsMsg", "Borrow/return service is unavailable right now.", "down");
+      } else if (err.status === 404) {
+        show("actionsMsg", "Student not found. Please sign in first.", "err");
+      } else {
+        show("actionsMsg", err.message, "err");  // e.g. "Item is not Available"
+      }
+    }
+    loadItems(); // has its own try/catch, so a loans outage doesn't affect this section
+  }
+
+  // ---------- wire up ----------
+  $("signinBtn").onclick  = signIn;
+  $("signoutBtn").onclick = signOut;
+  $("refreshBtn").onclick = loadItems;
+  $("borrowBtn").onclick  = () => doAction("borrow");
+  $("returnBtn").onclick  = () => doAction("return");
+  $("studentId").addEventListener("keydown", (e) => { if (e.key === "Enter") signIn(); });
+  $("itemId").addEventListener("keydown", (e) => { if (e.key === "Enter") doAction("borrow"); });
+
+  checkSession();
+  loadItems();
+  setInterval(loadItems, REFRESH_MS); // keeps :8081 and :8082 in sync
+</script>
+</body>
+</html>
