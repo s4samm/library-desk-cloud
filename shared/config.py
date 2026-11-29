@@ -1,17 +1,11 @@
+#AWS region (eu-north-1), DynamoDB table names (LibraryStudents, LibraryLoans), and service ports (8001, 8002, 8003).
 import os
-from pathlib import Path
 
+AWS_REGION = os.getenv("AWS_REGION", "eu-north-1")
+STUDENTS_TABLE = "LibraryStudents"
+LOANS_TABLE = "LibraryLoans"
 
-ROOT = Path(__file__).resolve().parents[1]
+AUTH_PORT = 8001
 LOANS_PORT = 8002
-DESK_PORT = 8003
+ACTIONS_PORT = 8003
 
-DEMO_MODE = os.environ.get("LIBRARY_DEMO_MODE") == "1"
-DEFAULT_DB_NAME = "library-demo.sqlite3" if DEMO_MODE else "library.sqlite3"
-DB_PATH = ROOT / Path(
-    os.environ.get("LIBRARY_DB_PATH", f"instance/{DEFAULT_DB_NAME}")
-).expanduser()
-
-AUTH_SESSION_URL = os.environ.get(
-    "LIBRARY_AUTH_SESSION_URL", "http://127.0.0.1:8001/session"
-)
