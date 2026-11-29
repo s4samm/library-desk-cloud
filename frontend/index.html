@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Library desk</title>
+    <link rel="icon" href="data:,">
+    <link rel="stylesheet" href="/desk.css">
+    <script src="/desk.js" type="module"></script>
+  </head>
+  <body>
+    <header class="masthead">
+      <div class="container"><span class="brand">Library desk</span></div>
+    </header>
+
+    <main class="container">
+      <div class="page-heading">
+        <h1>Borrow &amp; return</h1>
+        <div class="student-field">
+          <label for="student">Demo student</label>
+          <select id="student">
+            <option value="demo-sam">Sam</option>
+            <option value="demo-alex">Alex</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="desk-grid">
+        <section class="panel" aria-labelledby="catalog-heading">
+          <div class="panel-heading">
+            <h2 id="catalog-heading">Catalog</h2>
+            <button id="refresh" class="button secondary" type="button">Refresh</button>
+          </div>
+          <ul id="items" class="records" aria-label="Library items"></ul>
+          <p id="items-empty" class="empty">Loading catalog…</p>
+        </section>
+
+        <section class="panel" aria-labelledby="loans-heading">
+          <div class="panel-heading"><h2 id="loans-heading">My loans</h2></div>
+          <ul id="loans" class="records" aria-label="Active loans"></ul>
+          <p id="loans-empty" class="empty">Loading loans…</p>
+        </section>
+      </div>
+
+      <p id="status" class="status" role="status" aria-live="polite" tabindex="-1"></p>
+    </main>
+
+    <template id="item-template">
+      <li class="record item">
+        <div class="record-title">
+          <strong data-title></strong>
+          <span data-copy></span>
+        </div>
+        <span class="availability" data-availability></span>
+        <button class="button primary" type="button" data-action="borrow">Borrow</button>
+      </li>
+    </template>
+
+    <template id="loan-template">
+      <li class="record loan">
+        <div class="record-title">
+          <strong data-title></strong>
+          <span data-borrowed></span>
+        </div>
+        <button class="button secondary" type="button" data-action="return">Return</button>
+      </li>
+    </template>
+  </body>
+</html>
