@@ -1,0 +1,1 @@
+#DynamoDB client/resource and helper functions (seed_items, sign_in_student, get_student, list_all_items, borrow_item, return_item).
