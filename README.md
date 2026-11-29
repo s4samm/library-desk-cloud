@@ -1,7 +1,15 @@
 # Library Desk Cloud
 
-Three Python services share the same DynamoDB tables. Start each service in its
-own terminal from the project root.
+## Project overview
+
+Library Desk Cloud is a campus equipment lending system. Students can sign in,
+check which items are available, see their loans, and borrow or return equipment.
+The Auth, Loans, and Borrow / Return services run independently and share the same
+DynamoDB tables. The frontend can call each service on its own port.
+
+## Run the backend
+
+Start each service in its own terminal from the project root.
 
 ```sh
 python -m pip install -r requirements.txt
@@ -12,6 +20,10 @@ python -m pip install -r requirements.txt
 | Auth | 8001 | `python -m services.auth_service` |
 | Loans | 8002 | `python -m services.loans_service` |
 | Borrow / Return | 8003 | `python -m services.desk_actions` |
+
+On EC2, use the instance's address and the matching service port in the frontend.
+The instance's security group also needs to allow connections from the intended
+clients.
 
 Boto3 uses your configured AWS credentials. The region defaults to
 `eu-north-1` and can be set with `AWS_REGION`. The DynamoDB tables are
