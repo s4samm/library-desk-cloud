@@ -1,153 +1,130 @@
-import sqlite3
-from contextlib import closing, contextmanager
+#DynamoDB client/resource and helper functions (seed_items, sign_in_student, get_student, list_all_items, borrow_items, return_item).
+import boto3
+from boto3.dynamodb.conditions import Attr
+from botocore.exceptions import ClientError
 from datetime import datetime, timezone
+from shared.config import AWS_REGION, LOANS_TABLE, STUDENTS_TABLE
 
-from shared.config import DB_PATH, DEMO_MODE
+#To connect Dynamo DB using the IAM Role
+dynamodb = boto3.resource("dynamodb", region_name=AWS_REGION)
+students_table = dynamodb.Table(STUDENTS_TABLE)
+loans_table = dynamodb.Table(LOANS_TABLE)
 
+def now_iso():
+    return datetime.now(timezone.utc).isoformat()
 
-class NotFoundError(LookupError):
-    pass
-
-
-class ConflictError(Exception):
-    pass
-
-
-_DEMO_ITEMS = (
-    ("book-001", "The Hobbit"),
-    ("book-002", "A Brief History of Time"),
-    ("book-003", "Pride and Prejudice"),
-    ("book-004", "The Odyssey"),
-)
-
-_LOAN_DETAILS = """
-    SELECT loans.loan_id, loans.item_id, items.title, loans.student_id,
-           loans.borrowed_at, loans.returned_at
-    FROM loans
-    JOIN items ON items.item_id = loans.item_id
-"""
-
-
-@contextmanager
-def _connection():
-    with closing(sqlite3.connect(DB_PATH, timeout=10)) as connection:
-        connection.row_factory = sqlite3.Row
-        connection.execute("PRAGMA foreign_keys = ON")
-        with connection:
-            yield connection
-
-
-def initialize() -> None:
-    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
-    with _connection() as connection:
-        connection.executescript(
-            """
-            BEGIN IMMEDIATE;
-            CREATE TABLE IF NOT EXISTS items (
-                item_id TEXT PRIMARY KEY NOT NULL,
-                title TEXT NOT NULL
-            );
-            CREATE TABLE IF NOT EXISTS loans (
-                loan_id INTEGER PRIMARY KEY,
-                item_id TEXT NOT NULL REFERENCES items(item_id),
-                student_id TEXT NOT NULL,
-                borrowed_at TEXT NOT NULL,
-                returned_at TEXT
-            );
-            CREATE UNIQUE INDEX IF NOT EXISTS one_active_loan_per_item
-            ON loans (item_id) WHERE returned_at IS NULL;
-            CREATE INDEX IF NOT EXISTS active_loans_by_student
-            ON loans (student_id, loan_id) WHERE returned_at IS NULL;
-            """
-        )
-        if DEMO_MODE:
-            connection.executemany(
-                """
-                INSERT INTO items (item_id, title) VALUES (?, ?)
-                ON CONFLICT (item_id) DO NOTHING
-                """,
-                _DEMO_ITEMS,
+def seed_items(): #library items if the library loans are currently empty
+    starter_items = [
+        {"item_id": "PB-01", "title": "PowerBank 10000mAh", "category": "Electronics"},
+        {"item_id": "PB-02", "title": "PowerBank 20000mAh", "category": "Electronics"},
+        {"item_id": "CAM-01", "title": "Canon DSLR Camera", "category": "Media"},
+        {"item_id": "KEY-01", "title": "Study Room 101 Key", "category": "Rooms"},
+        {"item_id": "KEY-02", "title": "Study Room 102 Key", "category": "Rooms"},
+    
+    ]   
+    
+    for item in starter_items:
+        try:
+            loans_table.put_item(
+                Item={
+                    "item_id": item["item_id"],
+                    "title": item["title"],
+                    "category": item["category"],
+                    "status": "available",
+                    "holder_student_id": None,
+                    "updated_at": now_iso(),
+                },
+                ConditionExpression= "attribute_not_exists(item_id)",
             )
+        except ClientError as e:
+            if e.response["Error"]["Code"] != "ConditionalCheckFailedException":
+                raise
+        
 
+def sign_in_student(student_id, name=""): #creates/updates a student session in LibraryStudents
+    user_id = student_id.strip()
+    user_name = name.strip()
+    
+    existing = get_student(user_id)
+    final_name = user_name or (existing.get("name") if existing else "")
+    
+    student_record = {
+        "student_id": user_id,
+        "name": final_name,
+        "signed_in": True,
+        "signed_in_at": now_iso(),
+        
+    }
+    students_table.put_item(Item=student_record)
+    return student_record
 
-def list_items() -> list[dict]:
-    with _connection() as connection:
-        rows = connection.execute(
-            """
-            SELECT items.item_id, items.title, NOT EXISTS (
-                SELECT 1 FROM loans
-                WHERE loans.item_id = items.item_id AND loans.returned_at IS NULL
-            ) AS available
-            FROM items
-            ORDER BY items.title, items.item_id
-            """
-        ).fetchall()
-    return [
-        {"item_id": row["item_id"], "title": row["title"], "available": bool(row["available"])}
-        for row in rows
-    ]
+def get_student(student_id): #gets student records using student_id or none
+    response = students_table.get_item(
+        Key={"student_id": student_id.strip()}, ConsistentRead=True
+    )
+    return response.get("Item")
 
-
-def list_active_loans(student_id: str) -> list[dict]:
-    with _connection() as connection:
-        rows = connection.execute(
-            _LOAN_DETAILS
-            + """
-            WHERE loans.student_id = ? AND loans.returned_at IS NULL
-            ORDER BY loans.loan_id DESC
-            """,
-            (student_id,),
-        ).fetchall()
-    return [dict(row) for row in rows]
-
-
-def borrow_item(item_id: str, student_id: str) -> dict:
-    with _connection() as connection:
-        connection.execute("BEGIN IMMEDIATE")
-        item = connection.execute(
-            "SELECT title FROM items WHERE item_id = ?", (item_id,)
-        ).fetchone()
-        if item is None:
-            raise NotFoundError("Item not found.")
-
-        borrowed_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
-        insert = connection.execute(
-            """
-            INSERT INTO loans (item_id, student_id, borrowed_at) VALUES (?, ?, ?)
-            ON CONFLICT (item_id) WHERE returned_at IS NULL DO NOTHING
-            """,
-            (item_id, student_id, borrowed_at),
+def list_all_items(): #returns all items in Library Loans
+    response = loans_table.scan(ConsistentRead=True)
+    items = response.get("Items", [])
+    
+    while "LastEvaluatedKey" in response:
+        response = loans_table.scan(
+            ConsistentRead=True, ExclusiveStartKey=response["LastEvaluatedKey"]
         )
-        if insert.rowcount == 0:
-            raise ConflictError("This item is already on loan.")
-        loan = {
-            "loan_id": insert.lastrowid,
-            "item_id": item_id,
-            "title": item["title"],
-            "student_id": student_id,
-            "borrowed_at": borrowed_at,
-            "returned_at": None,
-        }
-    return loan
+        items.extend(response.get("Items", []))
+        
+    return items
 
-
-def return_loan(loan_id: int, student_id: str) -> dict:
-    with _connection() as connection:
-        connection.execute("BEGIN IMMEDIATE")
-        row = connection.execute(
-            _LOAN_DETAILS + " WHERE loans.loan_id = ? AND loans.student_id = ?",
-            (loan_id, student_id),
-        ).fetchone()
-        if row is None:
-            raise NotFoundError("Loan not found.")
-        if row["returned_at"] is not None:
-            raise ConflictError("This loan has already been returned.")
-
-        returned_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
-        connection.execute(
-            "UPDATE loans SET returned_at = ? WHERE loan_id = ?",
-            (returned_at, loan_id),
+def borrow_items(item_id, student_id): #marks any available item as borrowed by student_id
+    item = item_id.strip()
+    student = student_id.strip()
+    
+    try:
+        response = loans_table.update_item(
+            Key={"item_id": item},
+            UpdateExpression=(
+                "SET #st = :borrowed, holder_student_id = :sid, updated_at = :ts"
+            ),
+            ConditionExpression=Attr("status").eq("available"),
+            ExpressionAttributeNames={"#st": "status"},
+            ExpressionAttributeValues={
+                ":borrowed" : "borrowed",
+                ":sid" : student,
+                ":ts" : now_iso(),
+            },
+            ReturnValues="ALL_NEW",
         )
-        loan = dict(row)
-        loan["returned_at"] = returned_at
-    return loan
+        return {"ok": True, "item": response["Attributes"]}
+    except ClientError as e: 
+        if e.response["Error"]["Code"] == "ConditionalCheckFailedException":
+            return{"ok": False, "error": "Item is not Available"}
+        raise
+        
+
+def return_item(item_id, student_id): #marks a borrowed item as available again
+    item = item_id.strip()
+    student = student_id.strip()
+    
+    try:
+        response = loans_table.update_item(
+            Key={"item_id": item},
+            UpdateExpression=(
+                "SET #st = :available, holder_student_id = :none, updated_at = :ts"
+            ),
+            ConditionExpression=(
+                Attr("status").eq("borrowed") & Attr("holder_student_id").eq(student)
+            ),
+            ExpressionAttributeNames={"#st": "status"},
+            ExpressionAttributeValues={
+                ":available" : "available",
+                ":none" : None,
+                ":ts" : now_iso(),
+            },
+            ReturnValues="ALL_NEW",
+        )
+        return {"ok": True, "item": response["Attributes"]}
+    except ClientError as e: 
+        if e.response["Error"]["Code"] == "ConditionalCheckFailedException":
+            return {"ok": False, "error": "Item is not borrowed by this student"}
+        raise
