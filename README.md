@@ -11,17 +11,17 @@ Library Desk Cloud is our group project for managing equipment loans at a univer
 - **Amazon EC2** for hosting the backend services.
 - **Git and GitHub** to track progress and work together on separate branches.
 
-## Team Members and Roles
+## Team Members and Contributions
 
-| Team member | Role |
+| Team member | Responsibilities and completed work |
 | --- | --- |
-| Ria | Auth Service (8001) and the shared DynamoDB code |
-| Sam | Loans Service (8002) and Borrow / Return Service (8003) |
-| Vaishvi | Frontend and connecting it to the backend services |
+| Ria | Set up Amazon EC2 and DynamoDB, deployed the application, and conducted end-to-end testing. |
+| Sam | Developed the backend microservices (ports 8001–8003), implemented the DynamoDB logic, and managed the GitHub repository and README. |
+| Vaishvi | Developed the multi-desk frontend (ports 8081–8082) and created the presentation slides. |
 
 ## Branching Strategy
 
-We work on separate branches and merge each contribution into `main` when it is ready.
+We work on separate branches and merge each contribution into `main` when it is ready. The table below records the original branch assignments; the final team contributions are listed above.
 
 | Branch | Team member | Purpose |
 | --- | --- | --- |
