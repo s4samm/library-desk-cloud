@@ -21,4 +21,13 @@ Library Desk Cloud is our group project for managing equipment loans at a univer
 
 ## Branching Strategy
 
-We work on separate branches and bring each part into `main` when it’s ready. Ria’s auth and database work is on `feat/db-auth`, and Sam’s lending services are on `sam`. The frontend branch starts from `main` so it can use the combined backend.
+We work on separate branches and merge each contribution into `main` when it is ready.
+
+| Branch | Team member | Purpose |
+| --- | --- | --- |
+| `feat/db-auth` | Ria | Authentication service and shared DynamoDB integration |
+| `sam` | Sam | Loans Service and Borrow / Return Service |
+| `feat/desk-actions-frontend` | Vaishvi | Frontend development, integration with the three backend services, automatic refresh and service-specific error handling |
+| `main` | All team members | Combined and integrated project |
+
+The frontend branch was created from `main` to build on the combined backend services.
