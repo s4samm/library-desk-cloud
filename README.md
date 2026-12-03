@@ -73,7 +73,7 @@ Student records and current loan information are stored in DynamoDB rather than 
 | Team member | Responsibilities and completed work |
 | --- | --- |
 | Ria | Set up Amazon EC2 and DynamoDB, deployed the application, and conducted end-to-end testing. |
-| Sam | Developed the backend microservices (ports 8001–8003), implemented the DynamoDB logic, and managed the GitHub repository and README. |
+| Sam | Developed the backend microservices, implemented the DynamoDB logic, and managed the GitHub repository and README. |
 | Vaishvi | Developed the multi desk frontend and created the presentation slides. |
 
 ## Branching Strategy
